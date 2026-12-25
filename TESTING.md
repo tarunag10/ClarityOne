@@ -1,12 +1,13 @@
 # ClarityOne Manual Test Checklist
 
 ## Automated Testing
-- `npm run test` runs unit tests for background/settings logic.
+- `npm run test` runs unit tests for background/settings logic, injected content script logic (text scaling, reading mode, scanPage), and popup settings UI logic (jsdom).
+- `npm run lint` runs ESLint over the extension source, tests, and scripts.
 - `npm run test:e2e` runs Playwright extension tests and requires a local GUI/browser environment that can launch an unpacked extension context.
 - `npm run test:all` always runs `npm run test`, then auto-runs e2e only when the environment supports it.
 - `SKIP_E2E=1 npm run test:all` skips e2e explicitly.
 - `REQUIRE_E2E=1 npm run test:all` fails if e2e cannot run in the current environment.
-- `npm run test:ci` runs `build` + unit tests only (safe for headless CI).
+- `npm run test:ci` runs `lint` + `build` + unit tests (safe for headless CI); `.github/workflows/ci.yml` runs it on push/PR.
 
 ## Setup
 - [ ] Load unpacked extension from `clarityone/src/` in `chrome://extensions`

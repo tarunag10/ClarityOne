@@ -396,16 +396,23 @@ function save(settings) {
   }
 }
 
+function hostnameFromUrl(url) {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    return parsed.hostname || null;
+  } catch (_) {
+    return null;
+  }
+}
+
 // Detect active tab hostname
 chrome.tabs.query({ active: true, currentWindow: true }, ([tab]) => {
-  if (tab?.url) {
-    try {
-      currentHostname = new URL(tab.url).hostname;
-      if (currentHostname) {
-        els.hostnameLabel.textContent = currentHostname;
-        els.siteOverrideRow.hidden = false;
-      }
-    } catch (_) { /* chrome:// or similar */ }
+  currentHostname = hostnameFromUrl(tab?.url);
+  if (currentHostname) {
+    els.hostnameLabel.textContent = currentHostname;
+    els.siteOverrideRow.hidden = false;
   }
 });
 

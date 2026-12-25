@@ -2,6 +2,8 @@ const ROOT_CLASS = 'clarityone-enabled';
 const STYLE_ID = 'clarityone-inline-style';
 const SKIP_LINK_ID = 'clarityone-skip-link';
 const SCALED_ATTR = 'data-clarityone-base-font-size';
+const ORIGINAL_FONT_SIZE_ATTR = 'data-clarityone-original-font-size';
+const ORIGINAL_FONT_PRIORITY_ATTR = 'data-clarityone-original-font-size-priority';
 const READING_MODE_CLASS = 'clarityone-reading-mode';
 const READING_TARGET_CLASS = 'clarityone-reading-target';
 const TEXT_SELECTOR = [
@@ -12,7 +14,7 @@ const TEXT_SELECTOR = [
 
 let currentSettings = null;
 let readingTarget = null;
-const mutedReadingNodes = new Set();
+const mutedReadingNodes = new Map();
 
 function ensureInlineStyle() {
   let styleEl = document.getElementById(STYLE_ID);
@@ -50,7 +52,15 @@ function ensureSkipLink() {
 function clearTextScale() {
   const scaled = document.querySelectorAll(`[${SCALED_ATTR}]`);
   for (const el of scaled) {
-    el.style.removeProperty('font-size');
+    const original = el.getAttribute(ORIGINAL_FONT_SIZE_ATTR);
+    const priority = el.getAttribute(ORIGINAL_FONT_PRIORITY_ATTR) || '';
+    if (original) {
+      el.style.setProperty('font-size', original, priority);
+    } else {
+      el.style.removeProperty('font-size');
+    }
+    el.removeAttribute(ORIGINAL_FONT_SIZE_ATTR);
+    el.removeAttribute(ORIGINAL_FONT_PRIORITY_ATTR);
     el.removeAttribute(SCALED_ATTR);
   }
 }
@@ -67,10 +77,18 @@ function getReadingTarget() {
 }
 
 function clearReadingModeIsolation() {
-  for (const el of mutedReadingNodes) {
+  for (const [el, previous] of mutedReadingNodes) {
     el.classList.remove('clarityone-reading-muted');
-    el.removeAttribute('inert');
-    el.removeAttribute('aria-hidden');
+    if (previous.hadInert) {
+      el.setAttribute('inert', previous.inert);
+    } else {
+      el.removeAttribute('inert');
+    }
+    if (previous.hadAriaHidden) {
+      el.setAttribute('aria-hidden', previous.ariaHidden);
+    } else {
+      el.removeAttribute('aria-hidden');
+    }
   }
   mutedReadingNodes.clear();
 }
@@ -90,9 +108,14 @@ function applyReadingModeIsolation(target) {
     if (child.id === SKIP_LINK_ID) continue;
     if (keep.has(child)) continue;
     child.classList.add('clarityone-reading-muted');
+    mutedReadingNodes.set(child, {
+      hadInert: child.hasAttribute('inert'),
+      inert: child.getAttribute('inert') ?? '',
+      hadAriaHidden: child.hasAttribute('aria-hidden'),
+      ariaHidden: child.getAttribute('aria-hidden') ?? ''
+    });
     child.setAttribute('inert', '');
     child.setAttribute('aria-hidden', 'true');
-    mutedReadingNodes.add(child);
   }
 }
 
@@ -113,16 +136,24 @@ function applyReadingMode(enabled) {
 }
 
 function applyTextScale(scale) {
-  const targets = document.querySelectorAll(TEXT_SELECTOR);
+  const targets = Array.from(document.querySelectorAll(TEXT_SELECTOR));
+  const entries = [];
+  // Capture base sizes for every element before mutating any inline style so
+  // inherited font-size changes on ancestors do not compound on descendants.
   for (const el of targets) {
     if (!el.getAttribute(SCALED_ATTR)) {
       const computed = window.getComputedStyle(el).fontSize;
       const px = Number.parseFloat(computed);
       if (!Number.isFinite(px) || px <= 0) continue;
+      el.setAttribute(ORIGINAL_FONT_SIZE_ATTR, el.style.getPropertyValue('font-size'));
+      el.setAttribute(ORIGINAL_FONT_PRIORITY_ATTR, el.style.getPropertyPriority('font-size'));
       el.setAttribute(SCALED_ATTR, String(px));
     }
     const base = Number.parseFloat(el.getAttribute(SCALED_ATTR));
     if (!Number.isFinite(base) || base <= 0) continue;
+    entries.push([el, base]);
+  }
+  for (const [el, base] of entries) {
     el.style.setProperty('font-size', `${(base * scale).toFixed(2)}px`, 'important');
   }
 }

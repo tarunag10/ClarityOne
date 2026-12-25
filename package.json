@@ -5,13 +5,18 @@
   "description": "A lightweight browser accessibility extension for improving contrast, text readability, and keyboard focus.",
   "scripts": {
     "build": "bash scripts/build.sh",
-    "test": "node tests/background.test.mjs",
+    "test": "node --test tests/background.test.mjs tests/content.test.mjs tests/popup.test.mjs",
+    "lint": "eslint .",
     "test:e2e": "npx playwright test",
     "test:all": "bash scripts/test-all.sh",
-    "test:ci": "npm run build && npm test"
+    "test:ci": "npm run lint && npm run build && npm test"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.10.0",
+    "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.50.0",
-    "@axe-core/playwright": "^4.10.0"
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "jsdom": "^29.1.1"
   }
 }

@@ -7,7 +7,42 @@
  */
 
 import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import vm from 'node:vm';
+
+const BACKGROUND_SRC = readFileSync(new URL('../clarityone/src/background.js', import.meta.url), 'utf8');
+const plain = (value) => JSON.parse(JSON.stringify(value));
+
+function loadBackground(initialStorage = {}) {
+  const storage = { ...initialStorage };
+  const listeners = { onInstalled: [], onCommand: [], onMessage: [] };
+  const chrome = {
+    storage: {
+      local: {
+        async get(keys) {
+          const list = Array.isArray(keys) ? keys : [keys];
+          const out = {};
+          for (const key of list) out[key] = storage[key];
+          return out;
+        },
+        async set(obj) {
+          Object.assign(storage, obj);
+        }
+      }
+    },
+    runtime: {
+      onInstalled: { addListener(fn) { listeners.onInstalled.push(fn); } },
+      onMessage: { addListener(fn) { listeners.onMessage.push(fn); } }
+    },
+    commands: { onCommand: { addListener(fn) { listeners.onCommand.push(fn); } } },
+    tabs: { async query() { return [{ id: 1 }]; }, async sendMessage() {} },
+    scripting: { async insertCSS() {}, async executeScript() {} }
+  };
+  const context = vm.createContext({ chrome, console, setTimeout, clearTimeout });
+  vm.runInContext(BACKGROUND_SRC, context);
+  return { context, storage, listeners };
+}
 
 const DEFAULT_SETTINGS = {
   enabled: false,
@@ -213,4 +248,64 @@ test('GET_SETTINGS without hostname returns global settings', async () => {
   createHandler(chrome);
   const response = await chrome.sendMessage({ type: 'GET_SETTINGS' });
   assert.strictEqual(response.settings.contrastMode, 'light'); // global, not overridden
+});
+
+// --- background.js source-level tests (hostname matching, install merge) ---
+
+test('hostnameMatchesPattern supports exact, wildcard, and escaped patterns', () => {
+  const { context } = loadBackground();
+  const matches = context.hostnameMatchesPattern;
+
+  assert.equal(matches('example.com', 'example.com'), true);
+  assert.equal(matches('EXAMPLE.COM', ' Example.Com '), true);
+  assert.equal(matches('exampleXcom', 'example.com'), false, 'dots are literal');
+  assert.equal(matches('docs.example.com', 'example.com'), false, 'pattern is anchored');
+  assert.equal(matches('docs.example.com', '*.example.com'), true);
+  assert.equal(matches('example.com', '*.example.com'), false);
+  assert.equal(matches('docs.org', '*.org'), true);
+  assert.equal(matches('a.b.org', '*.org'), true);
+  assert.equal(matches('mail.google.com', '*google*'), true);
+  assert.equal(matches('notgmail.test', '*google*'), false);
+  assert.equal(matches('a+b.com', 'a+b.com'), true);
+  assert.equal(matches('aab.com', 'a+b.com'), false, 'plus is literal');
+  assert.equal(matches('x.com', '?.com'), false, 'question mark is literal');
+  assert.equal(matches('?.com', '?.com'), true);
+  assert.equal(matches('[', '['), true, 'bracket pattern does not throw');
+  assert.equal(matches('anything.test', '*'), true);
+});
+
+test('hostnameMatchesPattern handles empty inputs', () => {
+  const { context } = loadBackground();
+  const matches = context.hostnameMatchesPattern;
+
+  assert.equal(matches('', 'example.com'), false);
+  assert.equal(matches('example.com', ''), false);
+  assert.equal(matches('example.com', '   '), false);
+  assert.equal(matches(undefined, 'example.com'), false);
+  assert.equal(matches('example.com', undefined), false);
+});
+
+test('onInstalled merges new default keys into existing settings and seeds presets', async () => {
+  const { listeners, storage } = loadBackground({
+    claritySettings: { fontScale: 1.8, enabled: true }
+  });
+
+  await listeners.onInstalled[0]();
+
+  assert.equal(storage.claritySettings.fontScale, 1.8, 'existing values preserved');
+  assert.equal(storage.claritySettings.enabled, true);
+  assert.equal(storage.claritySettings.contrastMode, DEFAULT_SETTINGS.contrastMode, 'missing keys filled from defaults');
+  assert.deepEqual(plain(storage.claritySettings.siteOverrides), {});
+  assert.ok(Array.isArray(storage.clarityPresets) && storage.clarityPresets.length > 0, 'presets seeded');
+  assert.ok(Array.isArray(storage.clarityRules));
+});
+
+test('onInstalled preserves existing custom presets and seeds defaults on empty storage', async () => {
+  const customPresets = [{ id: 'preset-custom', name: 'Custom', builtIn: false, settings: { fontScale: 2 } }];
+  const { listeners, storage } = loadBackground({ clarityPresets: customPresets });
+
+  await listeners.onInstalled[0]();
+
+  assert.deepEqual(plain(storage.clarityPresets), customPresets);
+  assert.deepEqual(plain(storage.claritySettings), DEFAULT_SETTINGS, 'fresh install gets default settings');
 });
